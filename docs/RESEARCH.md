@@ -1,0 +1,139 @@
+# Qwen4-35B-A3B-Obliterated inference research — 2026-12-06 (+ Dec 10 round appended at end)
+
+> NOTE: the Dec 10 autonomous round (batch 4096, cache-ram 4096, MoE-cache 2816 adopted; b13120 rejected) is appended at the end of this file under "2026-12-10 round". Filename kept for link stability.
+
+Rig: RTX 4060 Laptop 8GB (sm89), i7-13650HX (6P+8E), 24GB RAM.
+Model: ~/.models/llms/qwen4-obliterated/Qwen4-35B-A3B-OBLITERATED-Q4_K_M.gguf
+(55.5B params incl. 20.5B PLE embedding; 41 blocks, 10 full-attention + 30 SSM,
+256 experts / 8 active; native ctx 1,048,576, served 131,072, q8_0 KV).
+
+## Adopted config (in ~/.apps/llama.cpp/start-qwen4.sh — unchanged by this research)
+
+- llama.cpp b12966 (Unsloth CUDA12 portable, latest published Unsloth build)
+- --ctx-size 131072 --parallel 1 --cache-type-k/v q8_0 --flash-attn on
+- --threads 6 --threads-batch 12 -C 0xfff (P-cores only)
+- --batch-size 2048 --ubatch-size 1024 (prefill ~700 tok/s vs ~500 at 512)
+- --n-gpu-layers 99 --n-cpu-moe 40 -ot per_layer_token_embd=CPU
+- --moe-cache-mib 2560 --moe-cache-cpu-share 0.95 (decode ~48-50 tok/s warm short-ctx)
+- --load-mode mmap --lazy-mode on (34GB file > RAM; load-mode none would swap-thrash)
+- sampling: temp 0.7 / top-p 0.95 / top-k 0 / min-p 0.08 (server-canonical; Pi omits samplingParams)
+- API key file + --cors-origins localhost (security fix), VRAM preflight warning
+
+Baseline decode: ~45-50 tok/s short context, ~25 tok/s at 59k depth,
+prefill ~660-770 tok/s (ub1024). Run-to-run drift is +/-5% (page cache, clocks);
+cold first runs read ~10% lower — always warm up + interleave A/B.
+
+## Rejected candidates (measured this session, temp=0 code bench + 20k prefill)
+
+| Candidate | Short decode | Prefill | Verdict |
+|---|---|---|---|
+| llama.cpp b13000 (ggml-org, SHA-verified) | 44.5 vs 46.5 base | ~equal 602 | Neutral — keep b12966 |
+| Vulkan backend (b12966) | **1.26 tok/s** | ~12 tok/s | Catastrophic — reject |
+| --no-repack | 49.4 then 46.2 on retest | neutral | Was drift noise — reject |
+| --no-op-offload | 46.3 | **268 (-59%)** | Reject |
+| --moe-cache-mib auto | 37.3 (-20%) | 635 | Reject (cache sized tiny) |
+| --ubatch-size 1536 | 46.7 vs 48.1 base | 606 vs 722 base | Reject (+VRAM 356MiB free) |
+| --threads-batch 20 -Cb 0xFFFFF | 48.4 | 685 vs 722 | Neutral/negative — reject |
+| --threads 5 | 47.4 | 661 | Neutral — keep 6 |
+| f16 KV (+mc1024 to fit) | 43.4 (-10%) | 651 | Reject |
+| threads 12 / all-core mask | worse (-7-8%) | — | Reject (earlier session) |
+| --cpu-strict 1 | -3% | — | Reject (earlier) |
+| --n-cpu-moe 16..38 | neutral (moe-cache dominates) | — | Keep 40 (earlier) |
+| ngram speculative | -5% | — | Reject (earlier + Dec 5 tuning) |
+| draft-mtp | impossible: GGUF has zero NextN tensors | — | Dead end |
+| draft-dflash2 (RadixArk, converted) | acceptance 0.27-0.37, ~46 tok/s = baseline | — | No gain: obliterated-target mismatch + CPU-MoE verify cost (see ~/.models/llms/dflash2/README.md) |
+| --moe-cache-cpu-share 0.5 | -11% | — | Reject (earlier session) |
+
+## Context ceiling (tested)
+
+- 262144 q8 GPU KV + mc1024 + ub512: works (7416 MiB, 442 free), short 43.5,
+  depth-60k decode 27.4 — but prefill drops (ub512) and headroom is fragile.
+- 320k q8 / 384k q8 / 524k q4 (mc0+ub256): graph-reserve OOM at load or crippled.
+- RAM KV (--no-kv-offload): decode collapses to 6 tok/s (CUDA graph breaks).
+- User chose: stay at 131072.
+
+## Method notes
+
+- Harness: /tmp/opencode/ab_test.py, ab2.py (warmup discarded, code temp0 512tok,
+  ctx_stress 20000 prefill from server log prompt-eval line).
+- Quality is unchanged by adopted flags (same weights/sampling/KV); greedy outputs
+  vary run-to-run even same-config (GPU reduction nondeterminism) — verified.
+- Server left running detached (setsid) with adopted config at end of research.
+
+
+---
+
+## 2026-12-10 round (autonomous)
+
+Config at start of round: b12966, ctx 131072, q8_0 KV, threads 6/12, batch 2048, ubatch 1024,
+n-cpu-moe 40, MoE-cache 2560 share 0.95, cache-ram 2048, mmap+lazy.
+
+### Adopted (confirmed, interleaved)
+- **--batch-size 4096** (was 2048): decode 49.2/47.4 vs base 47.6/43.8; prefill 733/678 vs 664/578. Lossless (scheduling only).
+- **--cache-ram 4096** (was 2048): prompt A re-asked after B and C at ~37k tokens each:
+  reprocessed 4 tokens (0.6-1.3s) vs 37092 tokens (50.4s) at 2048. 13x latency cut on revisiting
+  earlier prompts; 3072 also retained, 4096 chosen as balance. No regression on short decode
+  (45.8 tok/s, 653 prefill, within drift band).
+  Note: llama.cpp default cache-ram is 8192; 2048 was leaving prompt-reuse performance on the table.
+- **--moe-cache-mib 2816** (was 2560): 52.66/52.74 vs interleaved base 50.18/50.61 (+4-5%), prefill
+  767/756 vs 723. VRAM headroom ~511 MiB (caveat: below the 806 MiB of 2560; a small GPU spike could OOM).
+  mc2688: 50.79, 641 MiB spare - not clearly better, rejected.
+
+### Tested and rejected
+- --checkpoint-min-step 0 / --ctx-checkpoints 64: rewind after a tail edit already reprocesses only
+  ~1034 of 14836 tokens by default; flags changed nothing.
+- --prio 2 --prio-batch 3: 49.94 vs base 50.18 - neutral.
+- llama.cpp b13120 (ggml-org, CUDA 12.8, SHA-256 verified): decode 52.02/51.31 vs base 52.47/53.0;
+  prefill 784 then 697 vs base 669 then 763 - prefill swing is drift; no win. Stay on b12966.
+- q4_0 KV + MoE-cache 3072: 49.1/50.5 decode, 1062 MiB spare; needle recall 5/5 at both 6.5k and
+  42.6k tokens (same as q8_0). Not adopted - precision tradeoff, and at MoE-cache 2816 q8_0 now
+  reaches 52.7 tok/s anyway.
+
+### Harness gotchas learned
+- The starter's QWEN4_EXTRA override and pkill patterns must cover EVERY build path being tested;
+  a leftover server from a variant build held :8080 and VRAM and produced a fake 24.8 tok/s reading.
+- Kill stale servers by comm name (ps -eo pid,comm | awk '$2 ~ /^llama-server/'), not -f pattern,
+  so the command cannot match its own shell.
+
+## 2026-12-11 — Betelgeuse (external engine check)
+Installed ~/.local/opt/betelgeuse 0.10.0 (CUDA 13). SM86 cubin runs on SM89 (binary-compatible, warnings only).
+Their tuned profile (prefill-min-tokens 4096, phase ubatch, KV q4_0) adapted to 8GB (n-cpu-moe 40):
+decode 28.3 tok/s, 31.4 with moe-cache 2400; prefill 20k: 278 tok/s at ubatch 2048, 645 tok/s at phase ubatch 4096.
+32k ctx, 4.2-5.0GB VRAM used. Tuned llama.cpp b12966: 52.7 decode, ~660-770 prefill, 131k ctx.
+Verdict: rejected on this rig (12GB VRAM + official-weight DFlash2 drafter required; obliterated model mismatch).
+Left installed (886MB) for possible 12GB+ revisit; server restored to tuned llama.cpp config after test.
+
+---
+
+## 2026-12-12 round (autonomous)
+
+Config at start: b12966, ctx 131072, q8_0 KV, batch 4096/ubatch 1024, MoE-cache 2816 share 0.95,
+cache-ram 4096, mmap+lazy. Harness: /tmp/opencode/ab_dec12.py (kill-by-comm, port-free assert,
+warmup discarded, prefill from server prompt-eval log line). System checks: CPU governor already
+`performance` on all policies (intel_pstate), THP=madvise, GPU power limit already 90W — no system win.
+
+### Adopted (confirmed, interleaved AB/BA)
+- **--load-mode dio** (was mmap): decode 53.47 vs 51.22 (+4.4%, every dio run ≥ every base run bar one
+  tie), prefill 856 vs 736 tok/s (+16%). Startup ~14-18s vs ~2s. VRAM spare after prefill 481 vs 517-549.
+- **llama.cpp b13171** (ggml-org, CUDA 12.8 ubuntu x64 tarball, SHA-256 cf3216ad… verified) on top of dio:
+  decode 53.50 vs 53.64 (wash), prefill 882 vs 856 (+3%, consistent both rounds), VRAM spare after
+  prefill 799 vs 481 MiB (+318). Tool-call smoke passed (finish_reason=tool_calls, correct args).
+  Final adopted: b13171 + dio + previous flags. Short-ctx decode ~53.5, prefill ~882 (14.8k-token probe).
+
+### Tested and rejected (Dec 12)
+- --moe-cache-cpu-share 1.0: decode 40.25 (-18%). Reject.
+- --poll 0: decode confirm 51.47 vs 49.40 driven by one base outlier (42.68); round 2 tied (51.25 vs 51.28);
+  prefill confirm 771.6 vs 772.5 (wash). Reject (no confirmed win). --poll 100 screen neutral.
+- --batch-size 8192: sequential screen 764 vs 682 was an order/warm effect (cache-ram 8192, which cannot
+  affect a cold prefill, also screened 763); interleaved prefill confirm 767.0 vs 763.9 (+0.4%). Reject.
+- --cache-ram 8192: decode 52.30 neutral vs 51.82 base; keep 4096 (retention already adequate at 4096).
+- --cache-reuse 256: mid-prompt-insert test reprocessed 10902 tokens, identical to default. Reject.
+- --moe-cache-mib 2944: decode 46.65/49.95, spare 445 MiB. Reject.
+- q5_1 KV: decode 51.26 (neutral), prefill 753, VRAM spare 1017-1173 (+~500 vs q8_0), needle 5/5 at 13.9k.
+  Not adopted — precision tradeoff, same status as q4_0 (user decision pending); documented as optional
+  headroom profile.
+
+### Notes
+- Sequential screens (one config after another) systematically flatter later configs by ~10% on prefill
+  (first prefill after a cold start runs ~670-680 even for base). Always confirm prefill interleaved.
+- Server left running detached on final adopted config; inference spot-checked.

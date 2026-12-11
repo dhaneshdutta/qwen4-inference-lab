@@ -1,0 +1,165 @@
+# Qwen4-35B-A3B on an 8 GB laptop GPU: 53 tok/s decode, ~900 tok/s prefill, 131k context
+
+**A fully A/B-tested llama.cpp setup for running Qwen4-35B-A3B (Q4_K_M) on an
+RTX 4060 Laptop with 8 GB of VRAM** — plus the complete research log of every
+flag that was tried, measured interleaved, and kept or rejected on evidence.
+No speculative-decoding tricks, no quality loss: same weights, same q8_0 KV,
+same sampling. The wins are I/O path, scheduling, and cache sizing.
+
+| | Naive-ish start | This repo (final) |
+|---|---|---|
+| Decode (short ctx, temp 0 code bench) | ~46.6 tok/s (mmap, MoE-cache 2048, ubatch 512) | **53.5 tok/s** |
+| Prefill (14.8k-token prompt) | ~500 tok/s | **882 tok/s** (905 on a 59.8k prompt) |
+| Decode at ~60k context depth | ~28–29 tok/s | **46.7 tok/s** |
+| Context | — | **131,072** tokens, q8_0 KV |
+| VRAM spare at 131k | — | ~790–820 MiB |
+| Quality spot-check | — | needle recall **5/5 @ 41.5k tokens** |
+
+## Hardware & model
+
+- GPU: NVIDIA **RTX 4060 Laptop GPU, 8 GB** (Ada, SM89, driver 620.73.04)
+- CPU: Intel i7-13650HX (6P+8E cores), 24 GB RAM, NVMe
+- Model: Qwen4-35B-A3B, Q4_K_M GGUF (arch `qwen4exp`, 41 blocks: 10 full
+  attention + 30 recurrent/SSM layers, 256 experts / 8 active per token,
+  a 20.5B-parameter per-layer token embedding table that must live in host
+  RAM on an 8 GB card). Numbers below were measured on the obliterated
+  variant; the flags are model-file agnostic within this architecture.
+- Engine: llama.cpp **b13171** (ggml-org nightly, CUDA 12.8), SHA-256 pinned
+  below. The build choice itself was A/B-tested (decode wash vs b12966,
+  prefill +3%, **+318 MiB VRAM headroom**).
+
+## The configuration (copy-paste starter)
+
+`./start-qwen4.sh` in this repo is the exact config (paths are env-configurable).
+The load-bearing flags, and why each is there:
+
+```bash
+--ctx-size 131072 --cache-type-k q8_0 --cache-type-v q8_0
+--threads 6 --threads-batch 12 -C 0xfff        # P-cores only; E-cores were ~8% slower
+--batch-size 4096 --ubatch-size 1024           # prefill ~772 vs ~500 tok/s at ubatch 512
+--parallel 1                                    # ctx is per-slot; don't halve it
+--cache-ram 4096                               # revisiting a ~37k prompt: 4 tokens
+                                               # reprocessed (~1s) instead of 37,092 (~50s)
+--load-mode dio --lazy-mode on                 # decode +4.4%, prefill +16% vs mmap (Dec 12 AB/BA)
+-ot per_layer_token_embd=CPU                   # 8.2 GiB PLE table stays in RAM
+--n-gpu-layers 99 --n-cpu-moe 40               # all MoE experts stream from host
+--moe-cache-mib 2816 --moe-cache-cpu-share 0.95
+                                               # hot-expert VRAM cache: +9% decode vs 2048
+--flash-attn on --fit off
+--temp 0.7 --top-p 0.95 --top-k 0 --min-p 0.08 # canonical sampling lives server-side
+--jinja --reasoning-format auto
+```
+
+Two results surprised even us:
+
+1. **`--load-mode dio` is a large, free win** (+16% prefill, +4.4% decode,
+   confirmed interleaved AB/BA, every dio decode run ≥ every mmap run).
+   DirectIO evidently avoids page-cache/mmap overhead for expert streaming
+   from NVMe. Cost: startup ~15s instead of ~2s.
+2. **`--cache-ram` is a latency superpower for agent workflows.** Because
+   the RAM prompt cache retains earlier conversations, re-asking a 37k-token
+   prompt after two other 37k prompts costs **4 processed tokens** instead
+   of 37,092. llama.cpp's default is 8192 MiB; 4096 was the measured balance
+   against model page-cache pressure.
+
+## Quickstart
+
+```bash
+# 1. Engine (pinned build, verify the checksum before trusting a nightly):
+mkdir -p ~/.apps/llama-b13171
+curl -fsSL -o /tmp/llama.tar.gz \
+  https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-ubuntu-cuda-12.8-x64.tar.gz
+echo "cf3216ad10c759152cefae78fd99ed06c3463a0fbe0ca90d03acf237cf666742  /tmp/llama.tar.gz" | sha256sum -c -
+tar -xzf /tmp/llama.tar.gz -C ~/.apps --strip-components=1 --wildcards 'llama-b13171/*' # or extract as-is
+# …then either use the cudart tarball's lib dir via CUDA_LIB_DIR=…, or a pip CUDA venv:
+#   pip install nvidia-cuda-runtime nvidia-cublas-cu12   # starter auto-discovers ~/.apps/cuda-env
+
+# 2. Model: any Q4_K_M GGUF of Qwen4-35B-A3B, then:
+export QWEN4_MODEL=/path/to/Qwen4-35B-A3B-Q4_K_M.gguf
+
+# 3. Run (auto-generates a local API key at ~/.apps/llama.cpp/.api-key):
+./start-qwen4.sh
+
+# 4. Bench (temp 0, code prompt, 512 tokens):
+python3 scripts/bench_local.py --model qwen4-obliterated --prompt code --temperature 0 --repeat 3
+```
+
+The server is OpenAI-compatible at `http://127.0.0.1:8080/v1` (key required).
+It is designed to sit behind Pi / OpenCode-style coding agents: sampling is
+canonical on the server, tool calling works (`--jinja`,
+`--reasoning-format auto`), and `--cache-ram` makes long agent sessions with
+repeated large contexts dramatically cheaper to resume.
+
+## Rejected, with receipts
+
+Every candidate below was measured with the harness in `scripts/ab_bench.py`
+(warmup discarded, temp-0 code bench + 20k-token prefill from the server log).
+Winners had to survive **interleaved AB/BA confirmation** — sequential screens
+flatter later configs by ~10% on prefill (the first cold prefill of a session
+runs ~670 tok/s even for the base config), which burned us twice before we
+made interleaving mandatory.
+
+| Candidate | Result | Verdict |
+|---|---|---|
+| `--load-mode mmap` (baseline I/O) | decode 51.22, prefill 736 | replaced by dio |
+| Vulkan backend | 1.26 tok/s decode | reject |
+| Betelgeuse 0.10.0 engine (SM86-on-SM89) | decode 28–31 vs 52.7 | reject: needs 12 GB VRAM + official-weight drafter |
+| `--no-op-offload` | prefill −59% | reject |
+| `--moe-cache-mib auto` | decode −20% | reject |
+| `--moe-cache-mib 2944` (vs 2816) | decode 48.3, spare 445 MiB | reject |
+| `--moe-cache-cpu-share 0.5 / 1.0` | −11% / −18% decode | keep 0.95 |
+| `--poll 0` / `--poll 100` | confirm: wash (decode edge was one outlier) | reject |
+| `--batch-size 8192` | prefill confirm +0.4% | keep 4096 |
+| `--cache-ram 8192` | decode neutral | keep 4096 |
+| `--cache-reuse 256` | identical reprocessed tokens on mid-prompt insert | reject |
+| `--checkpoint-min-step 0`, 64 checkpoints | no effect (default rewind already ~1k tokens) | reject |
+| threads 5/12, all-core masks, `--cpu-strict`, `--prio 2` | −3% to −8% or neutral | P-cores only |
+| ubatch 1536 / 2048 | worse decode, VRAM balloon | keep 1024 |
+| f16 KV | decode −10% | reject |
+| RAM KV (`--no-kv-offload`) | 6 tok/s | reject |
+| ngram speculative | −5% on code | reject |
+| DFlash2 draft | acceptance 0.27–0.37 (target mismatch), no gain | reject |
+| MTP draft | impossible: this GGUF has zero NextN tensors | n/a |
+| ctx > 262144 | graph-reserve OOM / crippled | stay at 131072 |
+
+Optional **headroom profiles** (q5_1 KV: speed-neutral, +~500 MiB spare,
+needle 5/5; q4_0 KV: measured, needle 5/5) are documented in
+[docs/PROFILES.md](docs/PROFILES.md) — deliberate tradeoffs, not defaults.
+
+## Method notes (steal these)
+
+- **Interleave or lie.** Run-to-run drift here is ±5% (page cache, GPU
+  clocks). AB/BA order across two rounds, warmup discarded, median-of-runs
+  thinking. A single sequential screen "found" three fake +10% prefill wins.
+- **Kill servers by comm name**, never `pkill -f` with a path pattern (it
+  can match your own shell), and assert the port is free before each run —
+  a stale variant server once produced a fake 24.8 tok/s reading.
+- **Verify downloads by size *and* SHA-256.** HTTP resumed/partial files
+  have fooled us before.
+- Greedy (temp 0) outputs vary run-to-run even for the same config (GPU
+  reduction nondeterminism). Don't diff builds by exact text; diff by
+  timings, VRAM, and needle recall.
+- Full dated log: [docs/RESEARCH.md](docs/RESEARCH.md).
+
+## Caveats
+
+- VRAM spare at 131k is ~790–820 MiB. A heavy co-resident GPU app (game,
+  emulator) can still OOM the server; the launcher restarts it cleanly.
+  If that matters more than the last KV precision, see the q5_1 profile.
+- Decode slows with depth (53.5 tok/s short-ctx → 46.7 @ ~60k). Long
+  sessions are prefill/cache-latency games — which is why `--cache-ram`
+  matters more than raw decode for agent use.
+- Startup is ~15s with dio (it reads eagerly). Worth it.
+- The pinned engine is a nightly. It is checksum-verified and was
+  smoke-tested for chat + tool calling, but pin your own build the same way.
+
+## Files
+
+- `start-qwen4.sh` — the adopted launcher (env-configurable paths)
+- `scripts/bench_local.py` — decode bench (temp-0 code prompt)
+- `scripts/ab_bench.py` — the interleaved A/B harness used for every number here
+- `docs/RESEARCH.md` — complete dated research log (Dec 6 → Dec 12)
+- `docs/PROFILES.md` — optional headroom/context profiles with measurements
+
+MIT licensed. Built by vibecoding an inference engine, one interleaved
+benchmark at a time.

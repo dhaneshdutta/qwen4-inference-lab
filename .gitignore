@@ -1,0 +1,7 @@
+*.gguf
+*.tar.gz
+.api-key
+*.log
+__pycache__/
+llama-b*/
+cuda-env/
