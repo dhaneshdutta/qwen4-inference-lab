@@ -104,6 +104,7 @@ made interleaving mandatory.
 | `--load-mode mmap` (baseline I/O) | decode 51.22, prefill 736 | replaced by dio |
 | Vulkan backend | 1.26 tok/s decode | reject |
 | Betelgeuse 0.10.0 engine (SM86-on-SM89) | decode 28–31 vs 52.7 | reject: needs 12 GB VRAM + official-weight drafter |
+| Strata + GSQ-RCO IQ3_S (video claim: 123 peak / ~95 avg tok/s) | not run here: needs stock-weights quant switch (~28 GB) | research only — see RESEARCH.md, Dec 12 Strata section |
 | `--no-op-offload` | prefill −59% | reject |
 | `--moe-cache-mib auto` | decode −20% | reject |
 | `--moe-cache-mib 2944` (vs 2816) | decode 48.3, spare 445 MiB | reject |

@@ -137,3 +137,36 @@ warmup discarded, prefill from server prompt-eval log line). System checks: CPU 
 - Sequential screens (one config after another) systematically flatter later configs by ~10% on prefill
   (first prefill after a cold start runs ~670-680 even for base). Always confirm prefill interleaved.
 - Server left running detached on final adopted config; inference spot-checked.
+
+---
+
+## 2026-12-12 (later) — Strata video claim check (research only, user decision)
+
+Source: Red Stapler, I ran Qwen 4 35B at 123 tok/s on 8GB VRAM (YouTube gujivR454ko, 4:51).
+Transcript via browser transcript panel (caption endpoint returned 200/empty without a
+playback token; yt-dlp hit 429/SABR). No download, no load — research only per user decision.
+
+Claims:
+- Engine: Strata (Niko1221/Strata, public, v0.2.29, Linux/Windows, auto-downloads the model
+  from HF). Same GSQ-RCO pack family Betelgeuse recommends; Betelgeuse ships LICENSE.Strata
+  (sibling/fork lineage).
+- Quant: ISTA-DASLab GSQ-RCO IQ3_S, 3.50 bpw per-tensor mixed allocation. Shard 1 = 16.61 GB
+  (GSQ repo hosts only shard 1; PLE shard ~11.5 GB comes from Unsloth UD-IQ4_XS) — ~28 GB total
+  vs our Q4_K_M single 34 GB file: roughly half the bytes streamed per token.
+- Speeds: ~95 tok/s average decode on coding tasks, 123 peak (the title number is the peak).
+  Prefill ASR-garbled in transcript (roughly 1,000-2,000 claimed, unverified). RTX 5060 Ti 16 GB:
+  ~150 avg decode, ~2,000-2,500 prefill. Claims decode holds up at very long context.
+- Weights: stock Qwen4 (Strata pack), not obliterated.
+- Video own caveat (The Bad chapter): high quant sensitivity; accuracy ~95% even at Q8 per the
+  video; full intelligence needs unquantized BF16. Author is happy with GSQ-RCO / Unsloth 4-bit.
+
+Comparison vs our rig (b13171+dio, Q4_K_M obliterated): 53.5 short-ctx decode mean, 882-905
+prefill, 46.7 tok/s decode @60k depth, needle 5/5 @41.5k q8_0. The video gap is explained by
+quant bytes/token (3.5 vs ~8 bpw effective) + Strata Qwen4-specific kernels + peak-vs-mean
+reporting (123 peak vs 95 avg vs our sustained mean). Betelgeuse on our Q4_K_M got 28-31 tok/s
+(wrong quant/profile for that engine family); the Strata result does not contradict it.
+
+Verdict: claim plausible for Strata + GSQ-RCO IQ3_S on an RTX 4060, but not comparable to
+Q4_K_M numbers and not a drop-in for our obliterated daily driver. Revisit only if disk is
+freed (37 GB free vs ~28 GB pack) or stock-weights GSQ becomes acceptable; cleanest test then
+is GSQ IQ3_S in b13171+dio (isolates quant) before Strata itself.
