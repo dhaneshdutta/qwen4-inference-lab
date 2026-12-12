@@ -190,3 +190,29 @@ prefill 767.6 tok/s + decode 36.18 tok/s, VRAM spare 836 MiB, RAM available 18Gi
 Pi Desktop auto-start hardening from the same day remains (settings.json engine path
 fix + launcher preload + setsid wrapper; verified via RPC spawn test and launcher
 preload test, server up ~14s under dio / ~2s under mmap).
+
+---
+
+## 2026-12-13 — Full Strata test (SC117 abliterated Compact) — REJECTED, stack deleted
+
+Installed: Strata Terminal 0.1.79 + engine 0.1.79 (cuda13, signed feed). Model:
+SC117/Qwen4-35B-A3B-abliterated-Strata Compact (11.49 GB) + PLE-Q4 (11.52 GB) + MTP (0.38 GB);
+all SHA-256 verified against the repo SHA256SUMS.txt. Launched via --model-path custom build
+(131072 ctx, int8 KV, MTP drafting auto). Custom packs needed hand-derived tokenizer files
+(vocab.json/merges.txt/token_type.json derived from tokenizer.json) — Strata's auto-generator
+only covers Hy4/Inkling/Ling shapes.
+
+Interleaved head-to-head vs tuned llama.cpp (same prompts, warmup discarded):
+- Decode (code 512 tok): Strata 47.79 (47.71/47.82/47.83) vs llama 48.91 mean (49.6 earlier round)
+- Prefill 14.8k: Strata 18.1s wall (~820 tok/s est.) vs llama 19,985 ms = 742 tok/s
+- Depth 60k: llama decode 42.75 tok/s (engine timing); Strata wall 83.8s (no per-phase split logged)
+- Needle @41.5k: 5/5 both. Tool calling + smoke reply correct on Strata.
+- VRAM: Strata 7,306 used / 552 MiB free vs llama 7,024 / 834 MiB. RAM avail 12 GiB vs 18 GiB.
+- PLE table could not lock in RAM (RLIMIT_MEMLOCK 4 GiB; Strata notes lock measured up to +6% decode).
+- Video claim (123 peak / ~95 avg) did not reproduce: needs stock weights + GSQ-RCO + MTP acceptance;
+  abliterated acceptance unmeasured; peak-vs-mean reporting.
+
+Verdict: no win on this 8 GB rig, plus a quant-quality step-down (Compact ~IQ3-class vs Q4_K_M).
+User decision: delete the entire Strata stack (engine, packs, terminal, state). ~22.6 GB reclaimed;
+disk back to 30 GB free. llama.cpp stack untouched and left running.
+Untried Strata levers (recorded for completeness): DFlash2 drafting pack + memlock raise.

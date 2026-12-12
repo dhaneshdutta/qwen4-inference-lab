@@ -108,6 +108,7 @@ made interleaving mandatory.
 | Vulkan backend | 1.26 tok/s decode | reject |
 | Betelgeuse 0.10.0 engine (SM86-on-SM89) | decode 28–31 vs 52.7 | reject: needs 12 GB VRAM + official-weight drafter |
 | Strata + GSQ-RCO IQ3_S (video claim: 123 peak / ~95 avg tok/s) | not run here: needs stock-weights quant switch (~28 GB) | research only — see RESEARCH.md, Dec 12 Strata section |
+| Strata 0.1.79 + SC117 abliterated Compact (full test Dec 13) | decode 47.8 vs 48.9; prefill ~820 est. vs 742; needle 5/5 both; spare 552 vs 834 MiB | reject: no decode win, quant step-down vs Q4_K_M; stack deleted |
 | `--no-op-offload` | prefill −59% | reject |
 | `--moe-cache-mib auto` | decode −20% | reject |
 | `--moe-cache-mib 2944` (vs 2816) | decode 48.3, spare 445 MiB | reject |
