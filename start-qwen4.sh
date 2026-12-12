@@ -2,14 +2,14 @@
 # Qwen4-35B-A3B Q4_K_M on llama.cpp — tuned for RTX 4060 Laptop 8GB (SM89).
 #
 # Measured on the author's rig (i7-13650HX 6P+8E, 24GB RAM, NVMe), Dec 2026:
-#   short-context decode ~53.5 tok/s, prefill ~880-905 tok/s,
-#   decode @60k depth 46.7 tok/s, needle recall 5/5 @41.5k tokens,
-#   VRAM spare ~790-820 MiB at 131072 context. Every flag below was A/B-tested
+#   short-context decode ~50.4 tok/s, prefill ~680-770 tok/s,
+#   decode @60k depth 36.2 tok/s, needle recall 5/5 @41.5k tokens (q8_0),
+#   VRAM spare ~836 MiB at 131072 context. Every flag below was A/B-tested
 #   interleaved (warmup discarded) against the previous config — see
 #   docs/RESEARCH.md for the full log including rejected candidates.
 #
 # Lossless wins in this file relative to a naive llama.cpp launch:
-#   --load-mode dio          decode +4.4%, prefill +16% vs mmap (Dec 12 AB/BA)
+#   --load-mode mmap+lazy    gradual fault-in keeps RAM light (dio measured faster, reverted — see RESEARCH)
 #   llama.cpp b13171         pinned nightly, SHA-256 verified (see README)
 #   --batch-size 4096        prefill/decode up vs 2048 default-ish
 #   --ubatch-size 1024       prefill ~772 vs ~500 tok/s at 512
@@ -96,7 +96,7 @@ exec "$SERVER_BIN" \
   -C 0xfff \
   --parallel 1 \
   --cache-ram 4096 \
-  --load-mode dio \
+  --load-mode mmap \
   --lazy-mode on \
   -ot per_layer_token_embd=CPU \
   --n-gpu-layers 99 \

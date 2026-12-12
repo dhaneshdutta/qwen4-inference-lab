@@ -170,3 +170,23 @@ Verdict: claim plausible for Strata + GSQ-RCO IQ3_S on an RTX 4060, but not comp
 Q4_K_M numbers and not a drop-in for our obliterated daily driver. Revisit only if disk is
 freed (37 GB free vs ~28 GB pack) or stock-weights GSQ becomes acceptable; cleanest test then
 is GSQ IQ3_S in b13171+dio (isolates quant) before Strata itself.
+
+---
+
+## 2026-12-12 (later) — dio reverted by user decision (RAM footprint)
+
+Absolute deltas dio vs mmap (interleaved, same build b12966): decode 53.47 vs 51.22
+(+2.25 tok/s, ~0.4s per 512-token reply); prefill 856 vs 736 (+120 tok/s, ~2.8s per
+14.8k-token prompt). User judged too small vs RAM cost: dio startup touches ~19GiB
+(server VmHWM 19GiB, Cached ~20GB, MemAvailable ~1.0GiB right after Pi Desktop launch
+auto-started the server) vs mmap+lazy gradual fault-in (MemAvailable ~18GiB after
+launch; untouched expert pages never enter RAM). Pi Desktop itself is ~220MB — the
+spike was entirely the inference server load mode.
+
+Reverted starter to mmap+lazy same day. Final mmap+b13171 measured after revert:
+decode mean 50.42 (49.41/50.85/51.01, cold first run 23.51 discarded), prefill 20k
+probe 676.8 tok/s first-run (736-772 in warm interleaved rounds), depth: 59.8k prompt
+prefill 767.6 tok/s + decode 36.18 tok/s, VRAM spare 836 MiB, RAM available 18GiB.
+Pi Desktop auto-start hardening from the same day remains (settings.json engine path
+fix + launcher preload + setsid wrapper; verified via RPC spawn test and launcher
+preload test, server up ~14s under dio / ~2s under mmap).

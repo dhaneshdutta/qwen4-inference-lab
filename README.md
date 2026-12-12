@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B on an 8 GB laptop GPU: 53 tok/s decode, ~900 tok/s prefill, 131k context
+# Qwen4-35B-A3B on an 8 GB laptop GPU: 50 tok/s decode, ~700 tok/s prefill, 131k context
 
 **A fully A/B-tested llama.cpp setup for running Qwen4-35B-A3B (Q4_K_M) on an
 RTX 4060 Laptop with 8 GB of VRAM** — plus the complete research log of every
@@ -8,11 +8,11 @@ same sampling. The wins are I/O path, scheduling, and cache sizing.
 
 | | Naive-ish start | This repo (final) |
 |---|---|---|
-| Decode (short ctx, temp 0 code bench) | ~46.6 tok/s (mmap, MoE-cache 2048, ubatch 512) | **53.5 tok/s** |
-| Prefill (14.8k-token prompt) | ~500 tok/s | **882 tok/s** (905 on a 59.8k prompt) |
-| Decode at ~60k context depth | ~28–29 tok/s | **46.7 tok/s** |
+| Decode (short ctx, temp 0 code bench) | ~46.6 tok/s (MoE-cache 2048, ubatch 512) | **50.4 tok/s** |
+| Prefill (14.8k-token prompt) | ~500 tok/s | **677 tok/s** just-restarted (736–772 fully warm) |
+| Decode at ~60k context depth | ~28–29 tok/s | **36.2 tok/s** |
 | Context | — | **131,072** tokens, q8_0 KV |
-| VRAM spare at 131k | — | ~790–820 MiB |
+| VRAM spare at 131k | — | ~836 MiB |
 | Quality spot-check | — | needle recall **5/5 @ 41.5k tokens** |
 
 ## Hardware & model
@@ -26,7 +26,7 @@ same sampling. The wins are I/O path, scheduling, and cache sizing.
   variant; the flags are model-file agnostic within this architecture.
 - Engine: llama.cpp **b13171** (ggml-org nightly, CUDA 12.8), SHA-256 pinned
   below. The build choice itself was A/B-tested (decode wash vs b12966,
-  prefill +3%, **+318 MiB VRAM headroom**).
+  prefill +3%, **+318 MiB VRAM headroom**, tested under dio load-mode).
 
 ## The configuration (copy-paste starter)
 
@@ -40,7 +40,7 @@ The load-bearing flags, and why each is there:
 --parallel 1                                    # ctx is per-slot; don't halve it
 --cache-ram 4096                               # revisiting a ~37k prompt: 4 tokens
                                                # reprocessed (~1s) instead of 37,092 (~50s)
---load-mode dio --lazy-mode on                 # decode +4.4%, prefill +16% vs mmap (Dec 12 AB/BA)
+--load-mode mmap --lazy-mode on                 # gradual fault-in keeps RAM light (dio reverted, see below)
 -ot per_layer_token_embd=CPU                   # 8.2 GiB PLE table stays in RAM
 --n-gpu-layers 99 --n-cpu-moe 40               # all MoE experts stream from host
 --moe-cache-mib 2816 --moe-cache-cpu-share 0.95
@@ -52,10 +52,12 @@ The load-bearing flags, and why each is there:
 
 Two results surprised even us:
 
-1. **`--load-mode dio` is a large, free win** (+16% prefill, +4.4% decode,
-   confirmed interleaved AB/BA, every dio decode run ≥ every mmap run).
-   DirectIO evidently avoids page-cache/mmap overhead for expert streaming
-   from NVMe. Cost: startup ~15s instead of ~2s.
+1. **`--load-mode dio` measured faster but was reverted on RAM grounds**
+   (prefill 856 vs 736 tok/s, decode 53.47 vs 51.22, interleaved AB/BA).
+   Dio reads ~19 GiB eagerly at startup, leaving ~1 GiB RAM available vs
+   ~20 GiB under mmap+lazy gradual fault-in. The absolute deltas (0.4s per
+   512-token reply, ~3s per 15k prompt) were judged too small for the RAM
+   footprint — the fastest config on one axis can be wrong overall.
 2. **`--cache-ram` is a latency superpower for agent workflows.** Because
    the RAM prompt cache retains earlier conversations, re-asking a 37k-token
    prompt after two other 37k prompts costs **4 processed tokens** instead
@@ -101,7 +103,8 @@ made interleaving mandatory.
 
 | Candidate | Result | Verdict |
 |---|---|---|
-| `--load-mode mmap` (baseline I/O) | decode 51.22, prefill 736 | replaced by dio |
+| `--load-mode mmap` (baseline I/O) | decode 51.22, prefill 736 | kept (see dio row) |
+| `--load-mode dio` | decode 53.47, prefill 856 (interleaved) | measured win, reverted by user decision: fills ~20 GB RAM at startup (available ~1 GiB) for +2.25 tok/s decode / +120 tok/s prefill |
 | Vulkan backend | 1.26 tok/s decode | reject |
 | Betelgeuse 0.10.0 engine (SM86-on-SM89) | decode 28–31 vs 52.7 | reject: needs 12 GB VRAM + official-weight drafter |
 | Strata + GSQ-RCO IQ3_S (video claim: 123 peak / ~95 avg tok/s) | not run here: needs stock-weights quant switch (~28 GB) | research only — see RESEARCH.md, Dec 12 Strata section |
@@ -150,7 +153,7 @@ needle 5/5; q4_0 KV: measured, needle 5/5) are documented in
 - Decode slows with depth (53.5 tok/s short-ctx → 46.7 @ ~60k). Long
   sessions are prefill/cache-latency games — which is why `--cache-ram`
   matters more than raw decode for agent use.
-- Startup is ~15s with dio (it reads eagerly). Worth it.
+- Startup is ~2s with mmap+lazy and RAM stays light (~18 GiB available after launch) because untouched expert pages never enter RAM. Dio would fill it — see the rejected table.
 - The pinned engine is a nightly. It is checksum-verified and was
   smoke-tested for chat + tool calling, but pin your own build the same way.
 
