@@ -19,7 +19,7 @@ summary someone else can reproduce.
 | needle recall @ 41.5k tokens | 5/5 | same probe that passed on the previous q4_k_m stack |
 
 baseline this replaced: q4_k_m obliterated, 50.4 tok/s decode / 742 tok/s
-prefill / no drafting possible (file had no nextn tensors). the gsQ switch
+prefill / no drafting possible (file had no nextn tensors). the gsq switch
 bought decode and prefill at a quality cost: iq2_s is 2.75 bpw and ista
 measures 95.3% of bf16 task average for it, vs 100.2% for iq3_xxs (3.25 bpw).
 several numbers here trade that 5% for speed; where that matters, iq3_xxs
@@ -152,8 +152,8 @@ three fake wins before interleaving became mandatory.
 
 | candidate | measured result | verdict |
 |---|---|---|
-| mmap load-mode (vs dio) | decode 64.2 / prefill 1,059 (interleaved, gsQ file) | not adopted after dec 15 priority change; dio kept |
-| dio load-mode (q4_k_m stack, dec 12) | decode 53.47 vs 51.22, prefill 856 vs 736 | rejected then on ram grounds; re-adopted dec 15 on gsQ stack |
+| mmap load-mode (vs dio) | decode 64.2 / prefill 1,059 (interleaved, gsq file) | not adopted after dec 15 priority change; dio kept |
+| dio load-mode (q4_k_m stack, dec 12) | decode 53.47 vs 51.22, prefill 856 vs 736 | rejected then on ram grounds; re-adopted dec 15 on gsq stack |
 | moe-cache 2816 + mtp drafting | oom at startup (315 mib draft compute buffer) | hard cap; 2048 is the max with drafting |
 | --no-op-offload | prefill -59% | reject |
 | --moe-cache-mib auto | decode -20% | reject |
