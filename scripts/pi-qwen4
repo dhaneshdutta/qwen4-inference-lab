@@ -1,0 +1,28 @@
+#!/bin/bash
+# Launch Pi CLI with local GSQ server (auto-start if needed). --unload stops server.
+set -euo pipefail
+
+ENDPOINT="http://127.0.0.1:8080/v1/models"
+STARTER="$HOME/.apps/llama.cpp/start-qwen4.sh"
+LOG="$HOME/.apps/llama.cpp/qwen4-server.log"
+API_KEY_FILE="${QWEN4_API_KEY_FILE:-$HOME/.apps/llama.cpp/.api-key}"
+PI="$HOME/.npm-global/bin/pi"
+
+server_up() {
+  local -a auth=()
+  if [[ -f "$API_KEY_FILE" ]]; then local key; key=$(cat "$API_KEY_FILE"); [[ -n "$key" ]] && auth=(-H "Authorization: Bearer $key"); fi
+  curl -sf --max-time 2 "${auth[@]}" "$ENDPOINT" 2>/dev/null | grep -q 'qwen4-gsq-abliterated'
+}
+
+if [[ "${1:-}" == "--unload" || "${1:-}" == "--stop" ]]; then pkill -x llama-server || true; echo "Qwen4 GSQ server stopped."; exit 0; fi
+if [[ ! -f "$API_KEY_FILE" ]]; then mkdir -p "$(dirname "$API_KEY_FILE")"; (umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' > "$API_KEY_FILE"); fi
+
+if ! server_up; then
+  echo "Starting Qwen4 GSQ server..."
+  setsid "$STARTER" >>"$LOG" 2>&1 </dev/null &
+  for _ in $(seq 1 90); do server_up && break; sleep 1; done
+  server_up || { echo "Server failed; see $LOG" >&2; exit 1; }
+  echo "Server ready at http://127.0.0.1:8080"
+fi
+
+exec "$PI" --model llama-cpp/qwen4-gsq-abliterated --models 'llama-cpp/*' "$@"

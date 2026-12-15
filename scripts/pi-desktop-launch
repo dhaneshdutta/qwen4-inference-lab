@@ -1,0 +1,40 @@
+#!/bin/bash
+# Pi Desktop launcher: preload server, run GUI as child, unload server on GUI exit (if we started it).
+set -uo pipefail
+
+APPIMAGE="${PI_DESKTOP_APPIMAGE:-$HOME/.apps/pi-desktop/Pi-Desktop.AppImage}"
+STARTER="$HOME/.apps/llama.cpp/start-qwen4.sh"
+LOG="$HOME/.apps/llama.cpp/qwen4-server.log"
+API_KEY_FILE="${QWEN4_API_KEY_FILE:-$HOME/.apps/llama.cpp/.api-key}"
+ENDPOINT="http://127.0.0.1:8080/v1/models"
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/pi-desktop-qwen"
+PIDFILE="$STATE_DIR/server.pid"
+mkdir -p "$STATE_DIR"
+
+server_up() {
+  local -a auth=()
+  if [[ -f "$API_KEY_FILE" ]]; then local key; key=$(cat "$API_KEY_FILE"); [[ -n "$key" ]] && auth=(-H "Authorization: Bearer $key"); fi
+  curl -sf --max-time 2 "${auth[@]}" "$ENDPOINT" 2>/dev/null | grep -q 'qwen4-gsq-abliterated'
+}
+server_pid() { pgrep -x llama-server 2>/dev/null | head -1; }
+
+if pgrep -x pi-desktop >/dev/null 2>&1; then exec "$APPIMAGE" "$@"; fi
+
+if server_up; then
+  if [[ -f "$PIDFILE" ]]; then marked=$(cat "$PIDFILE" 2>/dev/null); [[ "$marked" != "$(server_pid)" ]] && rm -f "$PIDFILE"; fi
+else
+  rm -f "$PIDFILE"
+  setsid "$STARTER" >>"$LOG" 2>&1 </dev/null &
+  for _ in $(seq 1 30); do server_up && break; sleep 0.5; done
+  p=$(server_pid); [[ -n "$p" ]] && printf '%s\n' "$p" > "$PIDFILE"
+fi
+
+"$APPIMAGE" "$@"
+STATUS=$?
+
+if [[ -f "$PIDFILE" ]]; then
+  pid=$(cat "$PIDFILE" 2>/dev/null)
+  if [[ -n "${pid:-}" && -d "/proc/$pid" ]] && grep -q '^llama-server$' "/proc/$pid/comm" 2>/dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'GSQ-RCO-IQ2_S-abliterated'; then kill "$pid" 2>/dev/null; fi
+  rm -f "$PIDFILE"
+fi
+exit "$STATUS"

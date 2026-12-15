@@ -84,7 +84,7 @@ export QWEN4_MODEL=/path/to/Qwen4-35B-A3B-Q4_K_M.gguf
 ./start-qwen4.sh
 
 # 4. Bench (temp 0, code prompt, 512 tokens):
-python3 scripts/bench_local.py --model qwen4-obliterated --prompt code --temperature 0 --repeat 3
+python3 scripts/bench_local.py --model qwen4-gsq-abliterated --prompt code --temperature 0 --repeat 3
 ```
 
 The server is OpenAI-compatible at `http://127.0.0.1:8080/v1` (key required).
@@ -92,6 +92,43 @@ It is designed to sit behind Pi / OpenCode-style coding agents: sampling is
 canonical on the server, tool calling works (`--jinja`,
 `--reasoning-format auto`), and `--cache-ram` makes long agent sessions with
 repeated large contexts dramatically cheaper to resume.
+
+
+## Pi Desktop (GUI daily driver)
+
+Pi Desktop (FaqFirebase/pi-desktop, v0.2.4-alpha AppImage) is the intended
+front-end. Three scripts wire it to the server; copy/adapt `scripts/pi-desktop-*`
+in this repo:
+
+- **`pi-desktop-launch`** (the desktop-entry / `pi-desktop` command): preloads the
+  server detached if down, runs the GUI as a child, and **unloads the server on GUI
+  exit** — but only if Pi Desktop started it (ownership marker
+  `$XDG_RUNTIME_DIR/pi-desktop-qwen/server.pid`, verified against `/proc/<pid>/comm` +
+  model cmdline). A server you started yourself (`pi-qwen4`) is left running.
+  Second launches defer to the running instance.
+- **`pi-desktop-engine`** (GUI's `piExecutablePath`): ensures the server is up
+  (starts it detached if needed, records the marker), then execs stock Pi with the
+  GUI's args (`--mode rpc`, …). Discovery calls (`--version`, `--list-models`) skip
+  the server check. This is the reliable auto-start path; preload is best-effort.
+- **`pi-qwen4`** (terminal): same ensure-up logic, then Pi CLI pinned to
+  `llama-cpp/qwen4-gsq-abliterated`. `pi-qwen4 --unload` stops the server.
+
+Pi provider config (`~/.pi/agent/models.json`): `llama-cpp/qwen4-gsq-abliterated`,
+131,072 context, API key via `!cat ~/.apps/llama.cpp/.api-key` (same file the
+server reads — keys can't drift). Wire-up gotchas, both hit in practice:
+
+1. **Persisted engine path resets.** `~/.config/pi-desktop/settings.json` ships with
+   `"piExecutablePath": "pi"`; a GUI edit that doesn't save leaves the wrapper
+   bypassed entirely (bare `pi` isn't even on the default GUI PATH). Set the JSON
+   directly (back it up first) and verify it stuck.
+2. **Symlink the launcher, not the AppImage.** `~/.local/bin/pi-desktop` must point
+   at `pi-desktop-launch`, or you lose preload/unload. The launcher child-waits the
+   GUI — `exec`ing the AppImage forfeits the unload hook.
+
+Caveat: `minimizeToTrayOnClose: true` means closing the window doesn't quit —
+the server correctly stays up until tray-quit. No idle background servers by
+design: the server lives only inside a Pi Desktop session (or an explicit
+`pi-qwen4` session) and dies with it.
 
 ## Rejected, with receipts
 

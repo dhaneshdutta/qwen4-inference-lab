@@ -1,0 +1,32 @@
+#!/bin/bash
+# Pi Desktop engine wrapper: ensure Qwen4 GSQ server is up, unload on GUI quit (marker).
+set -uo pipefail
+
+ENDPOINT="http://127.0.0.1:8080/v1/models"
+STARTER="$HOME/.apps/llama.cpp/start-qwen4.sh"
+LOG="$HOME/.apps/llama.cpp/qwen4-server.log"
+API_KEY_FILE="${QWEN4_API_KEY_FILE:-$HOME/.apps/llama.cpp/.api-key}"
+PI="$HOME/.npm-global/bin/pi"
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/pi-desktop-qwen"
+MARKER="$STATE_DIR/server.pid"
+
+case "${1:-}" in --version|-v|--help|-h|--list-models) exec "$PI" "$@" ;; esac
+
+server_up() {
+  local -a auth=()
+  if [[ -f "$API_KEY_FILE" ]]; then local key; key=$(cat "$API_KEY_FILE"); [[ -n "$key" ]] && auth=(-H "Authorization: Bearer $key"); fi
+  curl -sf --max-time 2 "${auth[@]}" "$ENDPOINT" 2>/dev/null | grep -q 'qwen4-gsq-abliterated'
+}
+
+if [[ ! -x "$PI" ]]; then echo "pi not found at $PI" >&2; exit 1; fi
+if [[ ! -f "$API_KEY_FILE" ]]; then mkdir -p "$(dirname "$API_KEY_FILE")"; (umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' > "$API_KEY_FILE"); fi
+
+if ! server_up; then
+  mkdir -p "$STATE_DIR"
+  setsid "$STARTER" >>"$LOG" 2>&1 </dev/null &
+  for _ in $(seq 1 90); do server_up && break; sleep 1; done
+  if ! server_up; then echo "pi-desktop-engine: server failed to start; see $LOG" >&2; exit 1; fi
+  pgrep -x llama-server 2>/dev/null | head -1 > "$MARKER" || true
+fi
+
+exec "$PI" "$@"
