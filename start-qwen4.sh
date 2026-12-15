@@ -54,7 +54,7 @@ exec "$SERVER_BIN" \
   -C 0xfff \
   --parallel 1 \
   --cache-ram 4096 \
-  --load-mode mmap \
+  --load-mode dio \
   --lazy-mode on \
   -ot per_layer_token_embd=CPU \
   --n-gpu-layers 99 \

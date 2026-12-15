@@ -264,4 +264,21 @@ symlink -> pi-desktop-launch. Verified: stubbed-GUI preload test + wrapper RPC s
 (get_state success, qwen4-gsq-abliterated @131072). Preload is best-effort; wrapper
 spawn is the reliable path. Server killed after tests (GPU idle by user rule).
 
+---
+
+## 2026-12-15 (later) — best-of-best adoption: dio re-adopted for GSQ file (user priority: speed, crash-free only constraint)
+
+User clarified RAM/VRAM usage is irrelevant unless the server crashes mid-chat. Best-of-best
+shootout (interleaved AB/BA, MTP n-max 3 throughout):
+- cache 2816 + MTP: OOM at startup (315 MiB draft compute buffer) — hard-capped out
+- dio+2048+MTP: decode 62.8 (bench_local) / 59.5 (opt-bench), prefill 1,159 tok/s
+- mmap+2048+MTP: decode 55.6 / 60.1, prefill 956 tok/s (means of r1+r2)
+- dio wins decode +7-13% and prefill +21% interleaved; depth-60k decode was a wash in the
+  earlier dio AB/BA (53.5 vs 54.9) — accepted tradeoff per user priority
+**Adopted: --load-mode dio (starter, cache stays 2048 for draft headroom).**
+Verified: inference spot-check 'best config live', bench mean 60.8, VRAM 7,494/364 spare,
+RAM available ~6.7 GiB under dio (vs ~17 mmap). Server killed after verify (no idle rule).
+Note the Dec 12/15 dio rejections were RAM-cost judgments, not speed — speed verdict
+flips with the user's stated priority.
+
 Erratum (2026-12-14 maintenance): after the test above, the user ordered the llama.cpp server stopped/unloaded as well — server stopped, GPU ~2 MiB used, ~19 GiB RAM available (live-verified 2026-12-14). The Betelgeuse install was deleted on 2026-12-13 to reclaim disk before the Strata test ("left installed" notes elsewhere are superseded).

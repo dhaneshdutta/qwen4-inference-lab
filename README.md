@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B on an 8 GB laptop GPU: 60 tok/s decode, ~900-1,200 tok/s prefill, 131k context
+# Qwen4-35B-A3B on an 8 GB laptop GPU: 61-63 tok/s decode, ~1,160 tok/s prefill, 131k context
 
 **A fully A/B-tested llama.cpp setup for running Qwen4-35B-A3B (Q4_K_M) on an
 RTX 4060 Laptop with 8 GB of VRAM** — plus the complete research log of every
@@ -40,7 +40,7 @@ The load-bearing flags, and why each is there:
 --parallel 1                                    # ctx is per-slot; don't halve it
 --cache-ram 4096                               # revisiting a ~37k prompt: 4 tokens
                                                # reprocessed (~1s) instead of 37,092 (~50s)
---load-mode mmap --lazy-mode on                 # gradual fault-in keeps RAM light (dio reverted, see below)
+--load-mode dio --lazy-mode on                  # best-of-best adopted Dec 15: +7-13% decode, +21% prefill interleaved (RAM cost accepted)
 -ot per_layer_token_embd=CPU                   # 8.2 GiB PLE table stays in RAM
 --n-gpu-layers 99 --n-cpu-moe 40               # all MoE experts stream from host
 --moe-cache-mib 2048 --moe-cache-cpu-share 0.95
