@@ -245,4 +245,23 @@ Quality note: IQ2_S is 2.75 bpw — ISTA measures 95.3% BF16 task-average recove
 quality; see docs/PROFILES.md options. No idle background servers by user rule:
 server starts on demand, killed after use; Pi Desktop launcher unloads on GUI quit.
 
+---
+
+## 2026-12-15 (later) — dio retest on GSQ IQ2_S: rejected (interleaved); Pi Desktop wiring fix
+
+dio vs mmap on SC117 GSQ IQ2_S abliterated (starter config, MTP n-max 3, cache 2048):
+sequential screen flattered dio (+50% decode) — interleaved AB/BA (2 rounds each) collapsed it:
+- decode: dio 66.0 (68.0, 64.0) vs mmap 64.2 (65.8, 62.5) — +2.8%, inside drift
+- prefill 14.8k: dio 1,176 vs mmap 1,059 (+11%)
+- depth-60k decode: dio 53.5 vs mmap 54.9 (worse)
+- RAM available after: dio ~6.3 GiB vs mmap ~17 GiB
+Verdict: reject dio again (same as Dec 12 on Q4_K_M). Starter stays mmap+lazy.
+
+Pi Desktop wiring repairs (fresh install drift): settings.json piExecutablePath was still
+"pi" (wrapper bypassed) and the pi-desktop symlink pointed at the AppImage directly.
+Fixed: engine path -> ~/.local/bin/pi-desktop-engine (backup .bak-20261215),
+symlink -> pi-desktop-launch. Verified: stubbed-GUI preload test + wrapper RPC spawn
+(get_state success, qwen4-gsq-abliterated @131072). Preload is best-effort; wrapper
+spawn is the reliable path. Server killed after tests (GPU idle by user rule).
+
 Erratum (2026-12-14 maintenance): after the test above, the user ordered the llama.cpp server stopped/unloaded as well — server stopped, GPU ~2 MiB used, ~19 GiB RAM available (live-verified 2026-12-14). The Betelgeuse install was deleted on 2026-12-13 to reclaim disk before the Strata test ("left installed" notes elsewhere are superseded).
