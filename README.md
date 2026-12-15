@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B on an 8 GB laptop GPU: 50 tok/s decode, ~700 tok/s prefill, 131k context
+# Qwen4-35B-A3B on an 8 GB laptop GPU: 60 tok/s decode, ~900-1,200 tok/s prefill, 131k context
 
 **A fully A/B-tested llama.cpp setup for running Qwen4-35B-A3B (Q4_K_M) on an
 RTX 4060 Laptop with 8 GB of VRAM** — plus the complete research log of every
@@ -8,18 +8,18 @@ same sampling. The wins are I/O path, scheduling, and cache sizing.
 
 | | Naive-ish start | This repo (final) |
 |---|---|---|
-| Decode (short ctx, temp 0 code bench) | ~46.6 tok/s (MoE-cache 2048, ubatch 512) | **50.4 tok/s** |
-| Prefill (14.8k-token prompt) | ~500 tok/s | **677 tok/s** just-restarted (736–772 fully warm) |
-| Decode at ~60k context depth | ~28–29 tok/s | **36.2 tok/s** |
+| Decode (short ctx, temp 0 code bench) | ~46.6 tok/s (old Q4_K_M stack) | **60.2 tok/s** (GSQ IQ2_S + MTP drafting) |
+| Prefill (14.8k-token prompt) | ~500 tok/s | **895–1,219 tok/s** (2.75 bpw experts) |
+| Decode at ~60k context depth | ~28–29 tok/s | **49.1 tok/s** |
 | Context | — | **131,072** tokens, q8_0 KV |
-| VRAM spare at 131k | — | ~836 MiB |
+| VRAM spare at 131k | — | ~282 MiB (MTP drafting tax; 834 MiB without) |
 | Quality spot-check | — | needle recall **5/5 @ 41.5k tokens** |
 
 ## Hardware & model
 
 - GPU: NVIDIA **RTX 4060 Laptop GPU, 8 GB** (Ada, SM89, driver 620.73.04)
 - CPU: Intel i7-13650HX (6P+8E cores), 24 GB RAM, NVMe
-- Model: Qwen4-35B-A3B, Q4_K_M GGUF (arch `qwen4exp`, 41 blocks: 10 full
+- Model: SC117 GSQ-RCO **IQ2_S abliterated** GGUF (13.39 GB shard + shared 11.52 GB n-gram table; arch `qwen4exp`, 41 blocks: 10 full
   attention + 30 recurrent/SSM layers, 256 experts / 8 active per token,
   a 20.5B-parameter per-layer token embedding table that must live in host
   RAM on an 8 GB card). Numbers below were measured on the obliterated

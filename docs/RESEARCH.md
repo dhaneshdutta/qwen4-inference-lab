@@ -216,3 +216,33 @@ Verdict: no win on this 8 GB rig, plus a quant-quality step-down (Compact ~IQ3-c
 User decision: delete the entire Strata stack (engine, packs, terminal, state). ~22.6 GB reclaimed;
 disk back to 30 GB free. llama.cpp stack untouched and left running.
 Untried Strata levers (recorded for completeness): DFlash2 drafting pack + memlock raise.
+
+---
+
+## 2026-12-15 — from scratch: SC117 GSQ IQ2_S abliterated adopted (llama.cpp + MTP)
+
+User deleted the entire previous stack (Q4_K_M obliterated model, engines, Pi, Pi Desktop,
+sessions) and rebuilt minimal: llama.cpp b13171 (SHA-verified) + SC117 GSQ-RCO IQ2_S
+abliterated (13.39 GB shard + shared 11.52 GB n-gram table) in
+~/.models/llms/qwen4-gsq-abliterated/ (same layout convention as the old 34 GB file).
+Pi Desktop reinstalled as AppImage v0.2.4-alpha (143 MB) — source build rejected:
+identical binary, 10-20x disk/time (Electron toolchain). Pi CLI 0.73.1 via npm.
+
+Measured (tuned starter, MTP draft-mtp n-max 3, MoE-cache 2048 for draft headroom):
+- Decode: 60.2 tok/s mean (60.7/62.0/58.0), acceptance 56-89%, mean accepted len ~3
+- Prefill 14.8k probe: 895 tok/s this run (1,219 in the first GSQ run — first-run variance)
+- Depth 60k: prefill 1,049 tok/s, decode 49.1 tok/s
+- Needle @41.5k: 5/5. VRAM spare 282 MiB (MTP tax vs 834 MiB on the old stack).
+
+Context vs other builds measured on this card (2026-12-13/15):
+- Official ISTA IQ2_S (stock) + MTP: 71.4 tok/s decode, acceptance 65-86% — stock drafts
+  ~13% better than abliterated; refused behavior intact (user chose abliterated anyway)
+- Old Q4_K_M obliterated: 50.4 decode / 742 prefill / no drafting possible (no NextN)
+- SC117 GSQ IQ2_S no-MTP: 54.1 decode / 1,219 prefill (first run)
+
+Quality note: IQ2_S is 2.75 bpw — ISTA measures 95.3% BF16 task-average recovery
+(AIME/GPQA/LCB/TBench/DeepSWE) vs IQ3_XXS 100.2%. The speed here is bought with ~5%
+quality; see docs/PROFILES.md options. No idle background servers by user rule:
+server starts on demand, killed after use; Pi Desktop launcher unloads on GUI quit.
+
+Erratum (2026-12-14 maintenance): after the test above, the user ordered the llama.cpp server stopped/unloaded as well — server stopped, GPU ~2 MiB used, ~19 GiB RAM available (live-verified 2026-12-14). The Betelgeuse install was deleted on 2026-12-13 to reclaim disk before the Strata test ("left installed" notes elsewhere are superseded).
