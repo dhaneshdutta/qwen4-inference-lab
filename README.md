@@ -43,9 +43,10 @@ The load-bearing flags, and why each is there:
 --load-mode mmap --lazy-mode on                 # gradual fault-in keeps RAM light (dio reverted, see below)
 -ot per_layer_token_embd=CPU                   # 8.2 GiB PLE table stays in RAM
 --n-gpu-layers 99 --n-cpu-moe 40               # all MoE experts stream from host
---moe-cache-mib 2816 --moe-cache-cpu-share 0.95
-                                               # hot-expert VRAM cache: +9% decode vs 2048
+--moe-cache-mib 2048 --moe-cache-cpu-share 0.95
+                                               # hot-expert VRAM cache (2048 leaves room for MTP draft)
 --flash-attn on --fit off
+--spec-type draft-mtp --spec-draft-n-max 3     # in-file MTP head: +33% decode (acceptance 56-89%)
 --temp 0.7 --top-p 0.95 --top-k 0 --min-p 0.08 # canonical sampling lives server-side
 --jinja --reasoning-format auto
 ```
