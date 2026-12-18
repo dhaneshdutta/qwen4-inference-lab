@@ -301,3 +301,7 @@ Pi side (live config, ~/.pi/agent): models.json contextWindow 229376;
 settings.json compaction {enabled, reserveTokens 24576, keepRecentTokens
 20000} for a ~204800 trigger. backups: models.json.bak-131k,
 settings.json.bak-pre256k.
+
+dec 19: raised to 262144 (q4_0 kv, ub256) per user preference for max context
+over prefill speed; pi window 262144, compaction reserve 24576 (trigger
+~237568). 229376+ub512 numbers above remain the faster-prefill fallback.

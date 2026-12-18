@@ -8,6 +8,8 @@
 # 146k tokens correct, prefill ~890 tok/s. 262144 also works with q4_0 KV +
 # ubatch256 (prefill ~600 tok/s) if max context beats speed; q8_0 KV OOMs
 # at 256k and ubatch512 crashes there. 204800+q4_0 also loads (7600MiB).
+# Dec 19: raised to 262144 (q4_0 kv, ubatch 256) for max context over
+# prefill speed; 229376+ub512 measured ~890 tok/s prefill.
 # MTP requires MoE-cache headroom for the draft context: 2048 (not 2816) — see RESEARCH.md in qwen4-inference-lab.
 set -euo pipefail
 
@@ -50,13 +52,13 @@ exec "$SERVER_BIN" \
   --port "$PORT" \
   --api-key-file "$API_KEY_FILE" \
   --cors-origins localhost \
-  --ctx-size 229376 \
+  --ctx-size 262144 \
   --cache-type-k q4_0 \
   --cache-type-v q4_0 \
   --threads 6 \
   --threads-batch 12 \
   --batch-size 4096 \
-  --ubatch-size 512 \
+  --ubatch-size 256 \
   -C 0xfff \
   --parallel 1 \
   --cache-ram 4096 \
