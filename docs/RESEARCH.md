@@ -312,3 +312,13 @@ tiny ok, survives idle). 1048576 also loads/serves with mmap + cache-ram
 variant dies shortly after listening; 786432 fails graph-reserve (2.1gb
 pp buffer) even at ub128/ngl24, 655360 needs attn-on-cpu override.
 pi window 524288, compaction reserve 131072 (trigger ~393216).
+
+dec 19 (later): 524288 cpu-kv measured and rejected by user (decode 7.4
+tok/s shallow, 5.1 @146k, prefill ~390). reverted to 229376 q4_0 gpu-kv
+ub512 (bench: code 512tok mean 65.8 tok/s incl reasoning; prefill 854
+tok/s @20k, ~890 @146k earlier). gpu power under load measured 57-63w
+@2655-2670mhz (115w ceiling via dynamic boost) — decode is cpu/moE-
+streaming bound, not power bound. pi compaction triggers at window-
+reserve (204800 @ reserve 24576); checks run at agent_end + pre-prompt
+only, so long turns overshoot (tokensBefore 229699 seen in the wild)
+before summarizing ~185k tokens (~3.5min prefill + output).

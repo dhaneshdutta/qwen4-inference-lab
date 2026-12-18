@@ -46,9 +46,9 @@ start-qwen4.sh in this repo is the exact launcher (paths via env vars).
 load-bearing flags, with the measurement behind each:
 
 ```bash
---ctx-size 524288 --cache-type-k q4_0 --cache-type-v q4_0
+--ctx-size 229376 --cache-type-k q4_0 --cache-type-v q4_0
 --threads 6 --threads-batch 12 -C 0xfff        # p-cores only; e-cores measured ~8% slower
---batch-size 4096 --ubatch-size 256 --no-kv-offload  # 524k ctx, kv on cpu: loads 7464mib; 229376+ub512 (gpu kv) was ~890 tok/s prefill — speed traded for max ctx (dec 19)
+--batch-size 4096 --ubatch-size 512            # 229k ctx gpu-kv at 7572mib; prefill ~890 tok/s (146k probe). 524k cpu-kv measured dec 19: decode 7.4 tok/s — rejected
 --parallel 1                                    # ctx is per-slot; more slots halve it
 --cache-ram 4096                               # re-asking a ~37k prompt after two others: 4 tokens reprocessed (~1 s) vs 37,092 (~50 s)
 --load-mode dio --lazy-mode on                  # interleaved: +7-13% decode, +21% prefill vs mmap; ~11 gb more ram resident
@@ -174,7 +174,9 @@ three fake wins before interleaving became mandatory.
 | betelgeuse 0.10.0 (sm86 on sm89) | decode 28-31 vs 52.7 tuned | reject: needs 12 gb vram + official-weight drafter |
 | strata 0.1.79 + sc117 compact (full test) | decode 47.8 vs 48.9, prefill ~820 vs 742, needle 5/5 both | reject: no decode win, quant step-down; stack deleted |
 | strata + official iq3_s (video claim 123 peak / ~95 avg) | not run: needs stock quant switch (~28 gb) | research only |
-| ctx 524288 q4_0 cpu-kv ub256 | 7464mib, tiny ok; 1m loads only with mmap+small ram caches (dio variant oom-dies) | adopt (dec 19, max ctx) |
+| ctx 229376 q4_0 ub512 | 7572mib, needle ok @146k, prefill ~890, decode ~57-66 | adopt (dec 19 revert) |
+| ctx 524288 q4_0 cpu-kv ub256 | loads 7464mib; decode 7.4 tok/s shallow, 5.1 @146k | reject: cpu kv too slow |
+| ctx 1048576 | loads only all-cpu+mmap+small caches, swap-heavy, ~11 tok/s shallow | reject: impractical |
 | ctx 262144 | q8 oom at load; q4 ub512 crashes on first request; q4 ub256 works but prefill ~600 | reject (speed) |
 
 ## method

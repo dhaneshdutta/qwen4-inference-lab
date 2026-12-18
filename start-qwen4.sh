@@ -57,13 +57,13 @@ exec "$SERVER_BIN" \
   --port "$PORT" \
   --api-key-file "$API_KEY_FILE" \
   --cors-origins localhost \
-  --ctx-size 524288 \
+  --ctx-size 229376 \
   --cache-type-k q4_0 \
   --cache-type-v q4_0 \
   --threads 6 \
   --threads-batch 12 \
   --batch-size 4096 \
-  --ubatch-size 256 \
+  --ubatch-size 512 \
   -C 0xfff \
   --parallel 1 \
   --cache-ram 4096 \
@@ -75,7 +75,6 @@ exec "$SERVER_BIN" \
   --moe-cache-mib 2048 \
   --moe-cache-cpu-share 0.95 \
   --flash-attn on \
-  --no-kv-offload \
   --fit off \
   --spec-type draft-mtp \
   --spec-draft-n-max 3 \
