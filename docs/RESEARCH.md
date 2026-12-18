@@ -305,3 +305,10 @@ settings.json.bak-pre256k.
 dec 19: raised to 262144 (q4_0 kv, ub256) per user preference for max context
 over prefill speed; pi window 262144, compaction reserve 24576 (trigger
 ~237568). 229376+ub512 numbers above remain the faster-prefill fallback.
+
+dec 19 (later): settled at 524288 ctx q4_0 cpu-kv ub256 (loads 7464mib,
+tiny ok, survives idle). 1048576 also loads/serves with mmap + cache-ram
+512 + moe-cache 512 (decode ~11 tok/s shallow, swap-heavy) but the dio
+variant dies shortly after listening; 786432 fails graph-reserve (2.1gb
+pp buffer) even at ub128/ngl24, 655360 needs attn-on-cpu override.
+pi window 524288, compaction reserve 131072 (trigger ~393216).

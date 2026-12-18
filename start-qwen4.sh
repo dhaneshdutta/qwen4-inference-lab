@@ -10,6 +10,11 @@
 # at 256k and ubatch512 crashes there. 204800+q4_0 also loads (7600MiB).
 # Dec 19: raised to 262144 (q4_0 kv, ubatch 256) for max context over
 # prefill speed; 229376+ub512 measured ~890 tok/s prefill.
+# Dec 19 (later): settled on 524288 ctx, q4_0 kv on CPU (--no-kv-offload),
+# ubatch 256, ngl 99 + cpu-moe 40 (loads 7464mib, tiny prompt OK). 1m also
+# loads/serves with mmap+small ram caches but dio variant oom-dies after
+# listening and swap fills; 262144+ub256 (gpu kv) and 229376+ub512 remain
+# the fast configs if max ctx ever stops mattering.
 # MTP requires MoE-cache headroom for the draft context: 2048 (not 2816) — see RESEARCH.md in qwen4-inference-lab.
 set -euo pipefail
 
@@ -52,7 +57,7 @@ exec "$SERVER_BIN" \
   --port "$PORT" \
   --api-key-file "$API_KEY_FILE" \
   --cors-origins localhost \
-  --ctx-size 262144 \
+  --ctx-size 524288 \
   --cache-type-k q4_0 \
   --cache-type-v q4_0 \
   --threads 6 \
@@ -70,6 +75,7 @@ exec "$SERVER_BIN" \
   --moe-cache-mib 2048 \
   --moe-cache-cpu-share 0.95 \
   --flash-attn on \
+  --no-kv-offload \
   --fit off \
   --spec-type draft-mtp \
   --spec-draft-n-max 3 \
