@@ -2,6 +2,12 @@
 # SC117 GSQ-RCO IQ2_S abliterated Qwen4-35B-A3B — llama.cpp b13171, tuned Dec 15.
 # Measured on RTX 4060 Laptop 8GB: decode ~63 tok/s (MTP draft, 59-68% acceptance),
 # prefill ~1,219 tok/s (14.8k probe), depth-60k decode ~47.8 (no-MTP basis).
+# Dec 17: context raised 131072 -> 229376. The model is native 1M-context
+# (GGUF context_length=1048576, no rope scaling needed). Measured on this
+# 8GB card: 229376+q4_0 KV+ubatch512 loads at 7572MiB, needle recall at
+# 146k tokens correct, prefill ~890 tok/s. 262144 also works with q4_0 KV +
+# ubatch256 (prefill ~600 tok/s) if max context beats speed; q8_0 KV OOMs
+# at 256k and ubatch512 crashes there. 204800+q4_0 also loads (7600MiB).
 # MTP requires MoE-cache headroom for the draft context: 2048 (not 2816) — see RESEARCH.md in qwen4-inference-lab.
 set -euo pipefail
 
@@ -27,7 +33,7 @@ fi
 if command -v nvidia-smi >/dev/null 2>&1; then
   free_mib=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -1)
   if [[ "$free_mib" =~ ^[0-9]+$ ]] && [[ "$free_mib" -lt 7200 ]]; then
-    echo "WARNING: only ${free_mib}MiB VRAM free; this config needs ~7.4GB and may OOM." >&2
+    echo "WARNING: only ${free_mib}MiB VRAM free; this config needs ~7.9GB and may OOM." >&2
   fi
 fi
 
@@ -44,13 +50,13 @@ exec "$SERVER_BIN" \
   --port "$PORT" \
   --api-key-file "$API_KEY_FILE" \
   --cors-origins localhost \
-  --ctx-size 131072 \
-  --cache-type-k q8_0 \
-  --cache-type-v q8_0 \
+  --ctx-size 229376 \
+  --cache-type-k q4_0 \
+  --cache-type-v q4_0 \
   --threads 6 \
   --threads-batch 12 \
   --batch-size 4096 \
-  --ubatch-size 1024 \
+  --ubatch-size 512 \
   -C 0xfff \
   --parallel 1 \
   --cache-ram 4096 \

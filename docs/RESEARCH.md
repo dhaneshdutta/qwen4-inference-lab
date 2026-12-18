@@ -282,3 +282,22 @@ Note the Dec 12/15 dio rejections were RAM-cost judgments, not speed — speed v
 flips with the user's stated priority.
 
 Erratum (2026-12-14 maintenance): after the test above, the user ordered the llama.cpp server stopped/unloaded as well — server stopped, GPU ~2 MiB used, ~19 GiB RAM available (live-verified 2026-12-14). The Betelgeuse install was deleted on 2026-12-13 to reclaim disk before the Strata test ("left installed" notes elsewhere are superseded).
+
+
+## 2026-12-17 — context push: 131072 -> 229376 (q4_0 kv, ub512)
+
+Native ctx is 1048576 (gguf metadata, rope freq_base 1e7, no scaling needed);
+the ceiling was always kv memory on 8gb. measured on this rig:
+
+- 262144 q8_0 kv: oom during load (compute-buffer alloc fails).
+- 262144 q4_0 kv ub512: loads, crashes on first request (cublas create).
+- 262144 q4_0 kv ub256: works; needle (crimson-7719) correct at 146071
+  prompt tokens; prefill 597 tok/s, decode ~57 tok/s at that depth.
+- 204800 q4_0 kv ub1024: loads at 7600mib (faster-prefill fallback).
+- 229376 q4_0 kv ub512: adopted. loads at 7572mib; same 146k needle correct;
+  prefill 891 tok/s. mtp nextn device buffer falls back to host (warning only).
+
+Pi side (live config, ~/.pi/agent): models.json contextWindow 229376;
+settings.json compaction {enabled, reserveTokens 24576, keepRecentTokens
+20000} for a ~204800 trigger. backups: models.json.bak-131k,
+settings.json.bak-pre256k.
